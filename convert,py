@@ -4,9 +4,9 @@ import urllib.request
 
 REPO = "Hazzz895/FckCensorData"
 BRANCH = "main"
-RAW_BASE = "https://raw.githubusercontent.com/" + REPO + "/" + BRANCH + "/"
+RAW_BASE = "".join(["https://", "raw.githubusercontent.com/", REPO, "/", BRANCH, "/"])
 README_URL = RAW_BASE + "README.md"
-TREE_URL = "https://github.com" + REPO + "/git/trees/" + BRANCH + "?recursive=1"
+TREE_URL = "".join(["https://", "https://github.com", REPO, "/git/trees/", BRANCH, "?recursive=1"])
 
 def fetch_text(url):
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
