@@ -2,30 +2,53 @@ import json
 import time
 import urllib.request
 
-SOURCE_URL = "https://githubusercontent.com"
-RAW_BASE = "https://githubusercontent.com"
+REPO = "Hazzz895/FckCensorData"
+BRANCH = "main"
+LIST_URL = f"https://raw.githubusercontent.com/{REPO}/{BRANCH}/list_v2.json"
+TREE_URL = f"https://github.com{REPO}/git/trees/{BRANCH}?recursive=1"
+RAW_BASE = f"https://raw.githubusercontent.com/{REPO}/{BRANCH}/"
+
+
+def fetch_json(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
 
 def get_yandex_meta(track_id):
     url = f"https://yandex.net{track_id}"
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
     try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-            track = data["result"][0]
-            artists = ", ".join(a["name"] for a in track.get("artists", []))
-            title = track.get("title", "")
-            if artists and title:
-                return f"{artists} - {title}".lower().strip()
-    except Exception:
-        pass
+        data = fetch_json(url)
+        track = data["result"][0]
+        artists = ", ".join(a["name"] for a in track.get("artists", []))
+        title = track.get("title", "")
+        if artists and title:
+            return f"{artists} - {title}".lower().strip()
+    except Exception as e:
+        print(f"[!] Не удалось получить метаданные для {track_id}: {e}")
     return None
 
-def main():
-    req = urllib.request.Request(SOURCE_URL, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req) as resp:
-        source_data = json.loads(resp.read().decode("utf-8"))
 
-    # Подгружаем старый словарь, чтобы не долбить API Яндекса заново по уже известным ID
+def main():
+    # 1. Получаем список всех реальных аудиофайлов в папке tracks/
+    tree_data = fetch_json(TREE_URL)
+    audio_files = {}
+    for item in tree_data.get("tree", []):
+        path = item.get("path", "")
+        if path.startswith("tracks/") and "." in path:
+            filename = path.split("/")[-1]
+            track_id = filename.rsplit(".", 1)[0]
+            audio_files[track_id] = RAW_BASE + path
+
+    print(f"Найдено аудиофайлов в репозитории: {len(audio_files)}")
+
+    # 2. Загружаем list_v2.json
+    list_v2 = fetch_json(LIST_URL)
+    tracks_dict = {}
+    for source in list_v2.get("sources", []):
+        tracks_dict.update(source.get("tracks", {}))
+
+    # Подгружаем кэш названий, чтобы не тратить время на уже известные треки
     try:
         with open("id_cache.json", "r", encoding="utf-8") as f:
             id_cache = json.load(f)
@@ -34,29 +57,29 @@ def main():
 
     spotify_map = {}
 
-    for yandex_id, info in source_data.items():
-        # Извлекаем путь к аудиофайлу из структуры list_v2.json
-        file_path = info if isinstance(info, str) else info.get("url") or info.get("file") or info.get("path")
-        if not file_path:
+    # 3. Сопоставляем ID с названиями и прямыми ссылками на файлы
+    all_ids = set(audio_files.keys()) | set(tracks_dict.keys())
+    for track_id in sorted(all_ids):
+        if track_id not in audio_files:
             continue
 
-        if not file_path.startswith("http"):
-            file_path = RAW_BASE + file_path.lstrip("/")
-
-        if yandex_id not in id_cache:
-            meta = get_yandex_meta(yandex_id)
+        if track_id not in id_cache:
+            meta = get_yandex_meta(track_id)
             if meta:
-                id_cache[yandex_id] = meta
-            time.sleep(0.3)  # Пауза, чтобы Яндекс не заблокировал за спам
+                id_cache[track_id] = meta
+            time.sleep(0.25)
 
-        if yandex_id in id_cache:
-            spotify_map[id_cache[yandex_id]] = file_path
+        if track_id in id_cache:
+            spotify_map[id_cache[track_id]] = audio_files[track_id]
+
+    print(f"Итого собрано треков для Spotify: {len(spotify_map)}")
 
     with open("id_cache.json", "w", encoding="utf-8") as f:
         json.dump(id_cache, f, ensure_ascii=False, indent=2)
 
     with open("spotify_map.json", "w", encoding="utf-8") as f:
         json.dump(spotify_map, f, ensure_ascii=False, indent=2)
+
 
 if __name__ == "__main__":
     main()
