@@ -1,24 +1,37 @@
 import json
-import re
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 REPO = "Hazzz895/FckCensorData"
 BRANCH = "main"
 PROTO = "https" + "://"
 RAW_HOST = "raw." + "githubusercontent" + ".com/"
 API_HOST = "api." + "github" + ".com/"
+YM_HOST = "api." + "music." + "yandex" + ".net/"
 
 RAW_BASE = PROTO + RAW_HOST + REPO + "/" + BRANCH + "/"
-README_URL = RAW_BASE + "README.md"
 TREE_URL = PROTO + API_HOST + "repos/" + REPO + "/git/trees/" + BRANCH + "?recursive=1"
 
-def fetch_text(url):
+def fetch_json(url, timeout=10):
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=15) as resp:
-        return resp.read().decode("utf-8")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+def get_yandex_meta(track_id):
+    url = PROTO + YM_HOST + "tracks/" + track_id
+    try:
+        data = fetch_json(url, timeout=6)
+        track = data["result"][0]
+        artists = ", ".join(a["name"] for a in track.get("artists", []))
+        title = track.get("title", "")
+        if artists and title:
+            return track_id, (artists + " - " + title).lower().strip()
+    except Exception:
+        pass
+    return track_id, None
 
 def main():
-    tree_data = json.loads(fetch_text(TREE_URL))
+    tree_data = fetch_json(TREE_URL, timeout=20)
     audio_files = {}
     for item in tree_data.get("tree", []):
         path = item.get("path", "")
@@ -29,30 +42,13 @@ def main():
 
     print("Files found:", len(audio_files))
 
-    readme = fetch_text(README_URL)
+    track_ids = list(audio_files.keys())
     spotify_map = {}
 
-    for line in readme.splitlines():
-        if "|" not in line:
-            continue
-        id_match = re.search(r"\b(\d{6,12})\b", line)
-        if not id_match:
-            continue
-        track_id = id_match.group(1)
-        if track_id not in audio_files:
-            continue
-
-        cols = [c.strip() for c in line.strip("|").split("|")]
-        clean_cols = []
-        for c in cols:
-            c_clean = re.sub(r"\[([^\]]+)\]\([^\)]+\)", r"\1", c).strip()
-            if c_clean and c_clean != track_id and not c_clean.startswith("---"):
-                clean_cols.append(c_clean)
-
-        if len(clean_cols) >= 2:
-            col1, col2 = clean_cols[0].lower(), clean_cols[1].lower()
-            spotify_map[col1 + " - " + col2] = audio_files[track_id]
-            spotify_map[col2 + " - " + col1] = audio_files[track_id]
+    with ThreadPoolExecutor(max_workers=12) as executor:
+        for tid, meta in executor.map(get_yandex_meta, track_ids):
+            if meta:
+                spotify_map[meta] = audio_files[tid]
 
     print("Mapped tracks:", len(spotify_map))
 
