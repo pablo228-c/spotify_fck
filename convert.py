@@ -1,6 +1,8 @@
+import base64
 import html
 import json
 import re
+import time
 import urllib.request
 
 REPO = "Hazzz895/FckCensorData"
@@ -13,23 +15,31 @@ RAW_BASE = PROTO + RAW_HOST + REPO + "/" + BRANCH + "/"
 README_URL = RAW_BASE + "README.md"
 ROOT_TREE_URL = PROTO + API_HOST + "repos/" + REPO + "/git/trees/" + BRANCH
 
-def fetch_text(url):
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=25) as resp:
-        return resp.read().decode("utf-8")
+def fetch_text(url, retries=4):
+    for attempt in range(retries):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                return resp.read().decode("utf-8")
+        except Exception as e:
+            print(f"Retry {attempt + 1}/{retries} for {url}: {e}")
+            if attempt == retries - 1:
+                raise
+            time.sleep(3)
 
 def clean_html(raw_html):
     text = re.sub(r"<[^>]+>", "", raw_html)
     return html.unescape(text).strip()
 
 def main():
-    # 1. Находим SHA-хэш папки tracks в корне репозитория (обход лимита GitHub API)
     root_data = json.loads(fetch_text(ROOT_TREE_URL))
     tracks_sha = None
+    readme_sha = None
     for item in root_data.get("tree", []):
         if item.get("path") == "tracks":
             tracks_sha = item.get("sha")
-            break
+        elif item.get("path") == "README.md":
+            readme_sha = item.get("sha")
 
     audio_files = {}
     if tracks_sha:
@@ -37,21 +47,26 @@ def main():
         tracks_data = json.loads(fetch_text(tracks_tree_url))
         for item in tracks_data.get("tree", []):
             filename = item.get("path", "")
-            if not filename:
-                continue
-            # Берем ID трека из имени файла (работает и с расширением, и без него)
-            track_id = filename.split(".")[0]
-            audio_files[track_id] = RAW_BASE + "tracks/" + filename
+            if filename:
+                track_id = filename.split(".")[0]
+                audio_files[track_id] = RAW_BASE + "tracks/" + filename
 
     print("Files inside tracks/:", len(audio_files))
-    if audio_files:
-        sample_id = next(iter(audio_files))
-        print("Sample file:", sample_id, "->", audio_files[sample_id])
 
-    # 2. Парсим HTML-таблицу треков из README.md (из generate_readme.py)
-    readme = fetch_text(README_URL)
+    # Забираем README.md через GitHub Blob API (стабильнее, чем raw при 503) с фолбэком на raw
+    readme = ""
+    if readme_sha:
+        try:
+            blob_url = PROTO + API_HOST + "repos/" + REPO + "/git/blobs/" + readme_sha
+            blob_data = json.loads(fetch_text(blob_url))
+            readme = base64.b64decode(blob_data["content"]).decode("utf-8")
+        except Exception as e:
+            print("Blob fallback to raw:", e)
+
+    if not readme:
+        readme = fetch_text(README_URL)
+
     spotify_map = {}
-
     rows = re.findall(r"<tr>(.*?)</tr>", readme, flags=re.DOTALL)
     print("HTML rows in README:", len(rows))
 
