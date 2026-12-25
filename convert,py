@@ -1,0 +1,62 @@
+import json
+import time
+import urllib.request
+
+SOURCE_URL = "https://githubusercontent.com"
+RAW_BASE = "https://githubusercontent.com"
+
+def get_yandex_meta(track_id):
+    url = f"https://yandex.net{track_id}"
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            track = data["result"][0]
+            artists = ", ".join(a["name"] for a in track.get("artists", []))
+            title = track.get("title", "")
+            if artists and title:
+                return f"{artists} - {title}".lower().strip()
+    except Exception:
+        pass
+    return None
+
+def main():
+    req = urllib.request.Request(SOURCE_URL, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req) as resp:
+        source_data = json.loads(resp.read().decode("utf-8"))
+
+    # Подгружаем старый словарь, чтобы не долбить API Яндекса заново по уже известным ID
+    try:
+        with open("id_cache.json", "r", encoding="utf-8") as f:
+            id_cache = json.load(f)
+    except FileNotFoundError:
+        id_cache = {}
+
+    spotify_map = {}
+
+    for yandex_id, info in source_data.items():
+        # Извлекаем путь к аудиофайлу из структуры list_v2.json
+        file_path = info if isinstance(info, str) else info.get("url") or info.get("file") or info.get("path")
+        if not file_path:
+            continue
+
+        if not file_path.startswith("http"):
+            file_path = RAW_BASE + file_path.lstrip("/")
+
+        if yandex_id not in id_cache:
+            meta = get_yandex_meta(yandex_id)
+            if meta:
+                id_cache[yandex_id] = meta
+            time.sleep(0.3)  # Пауза, чтобы Яндекс не заблокировал за спам
+
+        if yandex_id in id_cache:
+            spotify_map[id_cache[yandex_id]] = file_path
+
+    with open("id_cache.json", "w", encoding="utf-8") as f:
+        json.dump(id_cache, f, ensure_ascii=False, indent=2)
+
+    with open("spotify_map.json", "w", encoding="utf-8") as f:
+        json.dump(spotify_map, f, ensure_ascii=False, indent=2)
+
+if __name__ == "__main__":
+    main()
