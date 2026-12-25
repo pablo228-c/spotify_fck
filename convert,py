@@ -4,9 +4,9 @@ import urllib.request
 
 REPO = "Hazzz895/FckCensorData"
 BRANCH = "main"
-README_URL = f"https://raw.githubusercontent.com/{REPO}/{BRANCH}/README.md"
-TREE_URL = f"https://github.com{REPO}/git/trees/{BRANCH}?recursive=1"
-RAW_BASE = f"https://raw.githubusercontent.com/{REPO}/{BRANCH}/"
+RAW_BASE = "https://raw.githubusercontent.com/" + REPO + "/" + BRANCH + "/"
+README_URL = RAW_BASE + "README.md"
+TREE_URL = "https://github.com" + REPO + "/git/trees/" + BRANCH + "?recursive=1"
 
 def fetch_text(url):
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
@@ -14,7 +14,6 @@ def fetch_text(url):
         return resp.read().decode("utf-8")
 
 def main():
-    # 1. Получаем все реальные аудиофайлы из папки tracks/
     tree_data = json.loads(fetch_text(TREE_URL))
     audio_files = {}
     for item in tree_data.get("tree", []):
@@ -24,16 +23,14 @@ def main():
             track_id = filename.rsplit(".", 1)[0]
             audio_files[track_id] = RAW_BASE + path
 
-    print(f"Файлов в папке tracks/: {len(audio_files)}")
+    print("Files found:", len(audio_files))
 
-    # 2. Парсим готовый каталог треков из README.md
     readme = fetch_text(README_URL)
     spotify_map = {}
 
     for line in readme.splitlines():
         if "|" not in line:
             continue
-        # Ищем ID трека в строке таблицы README
         id_match = re.search(r"\b(\d{6,12})\b", line)
         if not id_match:
             continue
@@ -41,9 +38,7 @@ def main():
         if track_id not in audio_files:
             continue
 
-        # Разбиваем строку markdown-таблицы на колонки
         cols = [c.strip() for c in line.strip("|").split("|")]
-        # Убираем колонки с ID и техническими пометками, чистим markdown-ссылки [Текст](url)
         clean_cols = []
         for c in cols:
             c_clean = re.sub(r"\[([^\]]+)\]\([^\)]+\)", r"\1", c).strip()
@@ -51,13 +46,11 @@ def main():
                 clean_cols.append(c_clean)
 
         if len(clean_cols) >= 2:
-            # Обычно колонки идут как: Название | Артист или Артист | Название
-            # Сохраняем оба варианта ключа для 100% попадания в Spotify
             col1, col2 = clean_cols[0].lower(), clean_cols[1].lower()
-            spotify_map[f"{col1} - {col2}"] = audio_files[track_id]
-            spotify_map[f"{col2} - {col1}"] = audio_files[track_id]
+            spotify_map[col1 + " - " + col2] = audio_files[track_id]
+            spotify_map[col2 + " - " + col1] = audio_files[track_id]
 
-    print(f"Успешно привязано ключей для Spotify: {len(spotify_map)}")
+    print("Mapped tracks:", len(spotify_map))
 
     with open("spotify_map.json", "w", encoding="utf-8") as f:
         json.dump(spotify_map, f, ensure_ascii=False, indent=2)
