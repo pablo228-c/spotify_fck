@@ -4,9 +4,13 @@ import urllib.request
 
 REPO = "Hazzz895/FckCensorData"
 BRANCH = "main"
-RAW_BASE = "".join(["https://", "raw.githubusercontent.com/", REPO, "/", BRANCH, "/"])
+PROTO = "https" + "://"
+RAW_HOST = "raw." + "githubusercontent" + ".com/"
+API_HOST = "api." + "github" + ".com/"
+
+RAW_BASE = PROTO + RAW_HOST + REPO + "/" + BRANCH + "/"
 README_URL = RAW_BASE + "README.md"
-TREE_URL = "".join(["https://", "https://github.com", REPO, "/git/trees/", BRANCH, "?recursive=1"])
+TREE_URL = PROTO + API_HOST + "repos/" + REPO + "/git/trees/" + BRANCH + "?recursive=1"
 
 def fetch_text(url):
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
