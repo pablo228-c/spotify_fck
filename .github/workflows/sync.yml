@@ -2,8 +2,8 @@ name: Sync FckCensor to Spotify Map
 
 on:
   schedule:
-    - cron: '0 4 * * *' # Запуск раз в сутки в 04:00 UTC
-  workflow_dispatch:     # Возможность запустить вручную кнопкой
+    - cron: '0 4 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -22,6 +22,6 @@ jobs:
         run: |
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
-          git add spotify_map.json id_cache.json
+          git add spotify_map.json
           git commit -m "Update spotify_map.json" || exit 0
           git push
