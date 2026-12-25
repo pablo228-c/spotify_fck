@@ -11,7 +11,10 @@ API_HOST = "api." + "github" + ".com/"
 
 RAW_BASE = PROTO + RAW_HOST + REPO + "/" + BRANCH + "/"
 README_URL = RAW_BASE + "README.md"
+LIST_URL = RAW_BASE + "list_v2.json"
 TREE_URL = PROTO + API_HOST + "repos/" + REPO + "/git/trees/" + BRANCH + "?recursive=1"
+
+AUDIO_EXTS = (".mp3", ".flac", ".ogg", ".m4a", ".wav", ".opus", ".aac")
 
 def fetch_text(url):
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
@@ -23,19 +26,37 @@ def clean_html(raw_html):
     return html.unescape(text).strip()
 
 def main():
-    # 1. Получаем все аудиофайлы из папки tracks/
+    # 1. Ищем ВСЕ аудиофайлы во всем репозитории независимо от папки
     tree_data = json.loads(fetch_text(TREE_URL))
     audio_files = {}
+    all_audio_paths = []
     for item in tree_data.get("tree", []):
         path = item.get("path", "")
-        if path.startswith("tracks/") and "." in path:
+        if path.lower().endswith(AUDIO_EXTS):
+            all_audio_paths.append(path)
             filename = path.split("/")[-1]
             track_id = filename.rsplit(".", 1)[0]
             audio_files[track_id] = RAW_BASE + path
 
-    print("Audio files found:", len(audio_files))
+    print("Total audio files in repo:", len(all_audio_paths))
+    if all_audio_paths:
+        print("Sample path:", all_audio_paths[0])
 
-    # 2. Парсим HTML-таблицу треков из README.md
+    # 2. Также ищем привязки ID -> путь к файлу внутри list_v2.json
+    list_text = fetch_text(LIST_URL)
+    list_data = json.loads(list_text)
+    for source in list_data.get("sources", []):
+        for tid, info in (source.get("tracks") or {}).items():
+            if isinstance(info, dict):
+                raw_info = json.dumps(info)
+                file_match = re.search(r'"([^"]+\.(?:mp3|flac|ogg|m4a|wav|opus|aac))"', raw_info, re.I)
+                if file_match:
+                    rel_path = file_match.group(1).lstrip("/")
+                    audio_files[str(tid)] = rel_path if rel_path.startswith("http") else (RAW_BASE + rel_path)
+
+    print("Total IDs with audio:", len(audio_files))
+
+    # 3. Парсим HTML-таблицу из README.md
     readme = fetch_text(README_URL)
     spotify_map = {}
 
@@ -59,7 +80,6 @@ def main():
             first_artist = artists[0].lower()
             clean_title = title.lower()
 
-            # Сохраняем оба варианта (все артисты и первый артист) для точного совпадения со Spotify
             spotify_map[full_artists + " - " + clean_title] = file_url
             spotify_map[first_artist + " - " + clean_title] = file_url
 
